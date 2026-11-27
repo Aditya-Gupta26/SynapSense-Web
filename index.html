@@ -222,10 +222,31 @@
       else notice('');
     }
     // Phone sound is opt-in. iOS requires AudioContext activation inside a user gesture.
-    // The tones are generated locally, so no audio file or additional hosting is needed.
+    // TEST tones are generated locally; an optional alarm.mp3 handles E events.
     let soundEnabled = false;
     let audioContext = null;
     let soundNodes = [];
+    // Optional hosted audio file for E events. TEST events keep the built-in chime.
+    let alarmBuffer = null;
+    let alarmLoadPromise = null;
+
+    function loadAlarmSound() {
+      if (!audioContext) return Promise.resolve(null);
+      if (alarmBuffer) return Promise.resolve(alarmBuffer);
+      if (alarmLoadPromise) return alarmLoadPromise;
+      alarmLoadPromise = (async () => {
+        const response = await fetch('./alarm.mp3');
+        if (!response.ok) throw new Error('alarm.mp3 returned HTTP ' + response.status);
+        const bytes = await response.arrayBuffer();
+        alarmBuffer = await audioContext.decodeAudioData(bytes);
+        return alarmBuffer;
+      })().catch(error => {
+        log('Custom alarm unavailable: ' + (error.message || error));
+        alarmLoadPromise = null; // permit retry after a future Enable sound click
+        return null;
+      });
+      return alarmLoadPromise;
+    }
 
     function updateSoundButton() {
       const btn = $('soundBtn');
@@ -274,6 +295,29 @@
         osc.stop(t + duration + 0.015);
       });
     }
+    function playCustomAlarm() {
+      if (!audioContext || !alarmBuffer) {
+        playTones(false); // keep the original E-event alarm if MP3 is missing
+        return;
+      }
+      stopAlertSound();
+      const source = audioContext.createBufferSource();
+      const gain = audioContext.createGain();
+      source.buffer = alarmBuffer;
+      gain.gain.value = 0.50;
+      source.connect(gain);
+      gain.connect(audioContext.destination);
+      soundNodes.push({osc: source, gain}); // compatible with stopAlertSound()
+      source.onended = () => {
+        soundNodes = soundNodes.filter(node => node.osc !== source);
+        source.disconnect();
+        gain.disconnect();
+      };
+      source.start();
+      // Keep a long imported alarm from playing indefinitely.
+      source.stop(audioContext.currentTime + Math.min(alarmBuffer.duration, 6));
+    }
+
     async function toggleSound() {
       if (soundEnabled) {
         soundEnabled = false;
@@ -292,6 +336,11 @@
         if (audioContext.state !== 'running') throw Error('Audio was blocked by the browser');
         soundEnabled = true;
         notice('');
+        // This fetch is asynchronous: the user's tap has already unlocked audio.
+        // If alarm.mp3 is not uploaded yet, E-event audio falls back to playTones(false).
+        loadAlarmSound().then(buffer => {
+          if (soundEnabled && !buffer) notice('Custom alarm.mp3 not found. Using built-in E-event tones.');
+        });
       } catch (error) {
         soundEnabled = false;
         stopAlertSound();
@@ -311,7 +360,10 @@
         ? 'Test only. No real seizure was detected.'
         : 'The wearable reported a matching motion pattern (rule score ' + score + '/100). Not a diagnosis.';
       $('alertToast').classList.add('show');
-      if (soundEnabled && audioContext && audioContext.state === 'running') playTones(test);
+      if (soundEnabled && audioContext && audioContext.state === 'running') {
+        if (test) playTones(true);
+        else playCustomAlarm();
+      }
       if (!test && navigator.vibrate) {
         try { navigator.vibrate([180,100,180]); } catch (_) { /* optional */ }
       }
