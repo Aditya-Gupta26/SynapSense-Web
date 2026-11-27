@@ -221,8 +221,7 @@
       else if (!navigator.bluetooth) notice('This browser does not support Web Bluetooth. On iPhone, open this HTTPS page in Bluefy.');
       else notice('');
     }
-    // Phone sound is opt-in. iOS requires AudioContext activation inside a user gesture.
-    // TEST tones are generated locally; an optional alarm.mp3 handles E events.
+
     let soundEnabled = false;
     let audioContext = null;
     let soundNodes = [];
@@ -235,7 +234,7 @@
       if (alarmBuffer) return Promise.resolve(alarmBuffer);
       if (alarmLoadPromise) return alarmLoadPromise;
       alarmLoadPromise = (async () => {
-        const response = await fetch('./alarm.mp3');
+        const response = await fetch('alarm.mp3');
         if (!response.ok) throw new Error('alarm.mp3 returned HTTP ' + response.status);
         const bytes = await response.arrayBuffer();
         alarmBuffer = await audioContext.decodeAudioData(bytes);
