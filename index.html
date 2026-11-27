@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#071823">
-  <meta name="description" content="SynapSense wearable BLE monitor and alerts.">
+  <meta name="description" content="SynapSense educational wearable BLE monitor and alerts.">
   <title>SynapSense | Monitor</title>
   <style>
     :root {
@@ -121,6 +121,11 @@
       <div class="connection-pill" id="connectionPill" aria-live="polite"><span id="connectionPillText">Disconnected</span></div>
     </header>
 
+    <div class="headline">
+      <h1>Your wearable, at a glance.</h1>
+      <p>Live connection and motion alerts in one place.</p>
+    </div>
+
     <section class="card monitor-card" id="statusPanel" aria-labelledby="statusHeading">
       <div class="eyebrow">Current status</div>
       <div class="status">
@@ -136,6 +141,7 @@
         <button class="button primary" type="button" id="connectBtn">Connect wearable</button>
         <button class="button secondary" type="button" id="disconnectBtn" disabled>Disconnect</button>
         <button class="button subtle" type="button" id="demoBtn">Try demo alert</button>
+        <button class="button secondary" type="button" id="soundBtn" aria-pressed="false">Enable sound</button>
       </div>
       <div class="notice" id="notice" role="status" hidden></div>
     </section>
@@ -153,7 +159,7 @@
         <button class="button secondary" id="clearBtn" type="button" disabled>Clear history</button>
       </div>
     </section>
-    <footer class="footer">Educational prototype only, not a medical device. Live alerts require this page to stay open and connected; not an emergency response system.</footer>
+    <footer class="footer">Educational prototype only, not a medical device. Tap Enable sound to allow audible alerts. Keep this page open and connected; sounds and BLE alerts are not guaranteed when the iPhone is locked or the page is in the background.</footer>
   </main>
 
   <div class="toast" id="alertToast" role="alert" aria-live="assertive">
@@ -164,6 +170,7 @@
 
   <script>
     'use strict';
+    // BLE contract shared with firmware. UUIDs are necessary internally, not part of the UI.
     const SERVICE_UUID = 'c6b1d0e0-3c2a-4b7f-92bc-4a5f35d60a11';
     const NOTIFY_UUID = 'c6b1d0e1-3c2a-4b7f-92bc-4a5f35d60a11';
     const NAME_PREFIX = 'SynapSense';
@@ -173,13 +180,13 @@
     const history = [], seenPackets = new Set(), maxHistory = 100;
     const stateMap = { 0:'monitoring', 1:'candidate', 2:'alert', 3:'cooldown', 4:'fault' };
     const descriptions = {
-      disconnected: ['Disconnected','Connect to your wearable device to receive live updates.'],
-      connected: ['Connected','Bluetooth connected, waiting for device status.'],
+      disconnected: ['Disconnected','Connect to your wearable to receive live updates.'],
+      connected: ['Connected','Bluetooth connected. Waiting for device status.'],
       monitoring: ['Monitoring','No suspected motion event reported.'],
-      candidate: ['Checking movement','The wearable device is evaluating a motion pattern.'],
+      candidate: ['Checking movement','The wearable is evaluating a motion pattern.'],
       alert: ['Motion alert','A suspected seizure-related motion pattern was reported.'],
-      cooldown: ['Cooldown','The wearable device is preventing duplicate alerts.'],
-      fault: ['Device issue','Check your wearable device connection.'],
+      cooldown: ['Cooldown','The wearable is preventing duplicate alerts.'],
+      fault: ['Device issue','Check your wearable and its sensor connection.'],
       demo: ['Demo alert','This is only a simulation. No BLE alert was received.']
     };
     const timestamp = () => new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -214,13 +221,97 @@
       else if (!navigator.bluetooth) notice('This browser does not support Web Bluetooth. On iPhone, open this HTTPS page in Bluefy.');
       else notice('');
     }
-    function hideToast() { $('alertToast').classList.remove('show'); }
+    // Phone sound is opt-in. iOS requires AudioContext activation inside a user gesture.
+    // The tones are generated locally, so no audio file or additional hosting is needed.
+    let soundEnabled = false;
+    let audioContext = null;
+    let soundNodes = [];
+
+    function updateSoundButton() {
+      const btn = $('soundBtn');
+      const audioAvailable = !!(window.AudioContext || window.webkitAudioContext);
+      btn.disabled = !audioAvailable;
+      btn.textContent = !audioAvailable ? 'Sound unavailable' : (soundEnabled ? 'Mute sound' : 'Enable sound');
+      btn.setAttribute('aria-pressed', String(soundEnabled));
+    }
+    function stopAlertSound() {
+      if (!audioContext) return;
+      const now = audioContext.currentTime;
+      soundNodes.splice(0).forEach(({osc,gain}) => {
+        try {
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setTargetAtTime(0, now, 0.01);
+          osc.stop(now + 0.08);
+        } catch (_) { /* oscillator may already be stopped */ }
+      });
+    }
+    function playTones(test) {
+      if (!audioContext) return;
+      stopAlertSound();
+      const start = audioContext.currentTime + 0.045;
+      // Short two-note TEST chime, longer alternating E-event alert.
+      const notes = test ? [659, 880] : [740, 880, 740, 880, 740, 880];
+      const step = test ? 0.30 : 0.36;
+      const duration = test ? 0.19 : 0.24;
+      notes.forEach((pitch, index) => {
+        const t = start + index * step;
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(pitch, t);
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(0.085, t + 0.025);
+        gain.gain.setValueAtTime(0.085, t + duration - 0.055);
+        gain.gain.linearRampToValueAtTime(0, t + duration);
+        osc.connect(gain);
+        gain.connect(audioContext.destination);
+        soundNodes.push({osc,gain});
+        osc.onended = () => {
+          soundNodes = soundNodes.filter(node => node.osc !== osc);
+          osc.disconnect(); gain.disconnect();
+        };
+        osc.start(t);
+        osc.stop(t + duration + 0.015);
+      });
+    }
+    async function toggleSound() {
+      if (soundEnabled) {
+        soundEnabled = false;
+        stopAlertSound();
+        updateSoundButton();
+        return;
+      }
+      const AudioClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioClass) { notice('Audio is not supported in this browser.'); return; }
+      try {
+        if (!audioContext) audioContext = new AudioClass();
+        // BOTH actions must occur during the button tap, before awaiting a promise.
+        const resumePromise = audioContext.resume();
+        playTones(true); // audible confirmation chime
+        await resumePromise;
+        if (audioContext.state !== 'running') throw Error('Audio was blocked by the browser');
+        soundEnabled = true;
+        notice('');
+      } catch (error) {
+        soundEnabled = false;
+        stopAlertSound();
+        log('Unable to enable audio: ' + (error.message || error));
+        notice('Unable to enable audio. Check iPhone silent mode, media volume, then tap Enable sound again.');
+      }
+      updateSoundButton();
+    }
+    function hideToast() {
+      $('alertToast').classList.remove('show');
+      stopAlertSound();
+      if (navigator.vibrate) { try { navigator.vibrate(0); } catch (_) {} }
+    }
     function showToast(test, score) {
       $('toastTitle').textContent = test ? 'Demo / test alert' : 'Suspected motion event';
       $('toastText').textContent = test
         ? 'Test only. No real seizure was detected.'
         : 'The wearable reported a matching motion pattern (rule score ' + score + '/100). Not a diagnosis.';
       $('alertToast').classList.add('show');
+      if (soundEnabled && audioContext && audioContext.state === 'running') playTones(test);
       if (!test && navigator.vibrate) {
         try { navigator.vibrate([180,100,180]); } catch (_) { /* optional */ }
       }
@@ -340,10 +431,11 @@
     $('connectBtn').addEventListener('click',connect);
     $('disconnectBtn').addEventListener('click',disconnect);
     $('demoBtn').addEventListener('click',simulate);
+    $('soundBtn').addEventListener('click',toggleSound);
     $('dismissBtn').addEventListener('click',hideToast);
     $('exportBtn').addEventListener('click',exportCsv);
     $('clearBtn').addEventListener('click',clearHistory);
-    checkBluetoothSupport(); updateUI(); renderEvents();
+    checkBluetoothSupport(); updateUI(); updateSoundButton(); renderEvents();
     log('Dashboard ready.');
   </script>
 </body>
