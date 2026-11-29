@@ -213,7 +213,7 @@
       if (alarmBuffer) return Promise.resolve(alarmBuffer);
       if (alarmLoadPromise) return alarmLoadPromise;
       alarmLoadPromise = (async () => {
-        const response = await fetch('./alarm.mp3');
+        const response = await fetch('alarm.mp3');
         if (!response.ok) throw new Error('alarm.mp3 returned HTTP ' + response.status);
         const bytes = await response.arrayBuffer();
         alarmBuffer = await audioContext.decodeAudioData(bytes);
