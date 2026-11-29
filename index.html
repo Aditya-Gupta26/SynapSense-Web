@@ -213,14 +213,14 @@
       if (alarmBuffer) return Promise.resolve(alarmBuffer);
       if (alarmLoadPromise) return alarmLoadPromise;
       alarmLoadPromise = (async () => {
-        const response = await fetch('alarm.mp3');
+        const response = await fetch('./alarm.mp3');
         if (!response.ok) throw new Error('alarm.mp3 returned HTTP ' + response.status);
         const bytes = await response.arrayBuffer();
         alarmBuffer = await audioContext.decodeAudioData(bytes);
         return alarmBuffer;
       })().catch(error => {
         log('Custom alarm unavailable: ' + (error.message || error));
-        alarmLoadPromise = null; // permit retry after a future Enable sound click
+        alarmLoadPromise = null;
         return null;
       });
       return alarmLoadPromise;
