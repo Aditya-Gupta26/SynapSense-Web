@@ -109,18 +109,13 @@
       <div class="connection-pill" id="connectionPill" aria-live="polite"><span id="connectionPillText">Disconnected</span></div>
     </header>
 
-    <div class="headline">
-      <h1>Your wearable, at a glance.</h1>
-      <p>Live connection and motion alerts in one place.</p>
-    </div>
-
     <section class="card monitor-card" id="statusPanel" aria-labelledby="statusHeading">
       <div class="eyebrow">Current status</div>
       <div class="status">
 
         <div>
           <div class="status-title" id="statusHeading" role="status" aria-live="polite">Disconnected</div>
-          <div class="status-text" id="stateDescription">Connect to your wearable to receive live updates.</div>
+          <div class="status-text" id="stateDescription">Connect to your wearable to receive live updates</div>
         </div>
       </div>
       <div class="actions">
@@ -166,14 +161,14 @@
     const history = [], seenPackets = new Set(), maxHistory = 100;
     const stateMap = { 0:'monitoring', 1:'candidate', 2:'alert', 3:'cooldown', 4:'fault' };
     const descriptions = {
-      disconnected: ['Disconnected','Connect to your wearable to receive live updates.'],
-      connected: ['Connected','Bluetooth connected. Waiting for device status.'],
-      monitoring: ['Monitoring','No suspected motion event reported.'],
-      candidate: ['Checking movement','The wearable is evaluating a motion pattern.'],
-      alert: ['Motion alert','A suspected seizure-related motion pattern was reported.'],
-      cooldown: ['Cooldown','The wearable is preventing duplicate alerts.'],
-      fault: ['Device issue','Check your wearable and its sensor connection.'],
-      demo: ['Demo alert','This is only a simulation. No BLE alert was received.']
+      disconnected: ['Disconnected','Connect to your wearable to receive live updates'],
+      connected: ['Connected','Bluetooth connected'],
+      monitoring: ['Monitoring','No suspected motion event reported'],
+      candidate: ['Checking movement','The wearable is evaluating a motion pattern'],
+      alert: ['Motion alert','A suspected seizure-related motion pattern was reported'],
+      cooldown: ['Cooldown','The wearable is preventing duplicate alerts'],
+      fault: ['Device issue','Check your wearable device'],
+      demo: ['Demo alert','This is test']
     };
     const timestamp = () => new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
     function log(message) { console.info('[SynapSense ' + timestamp() + '] ' + message); }
@@ -280,7 +275,7 @@
     }
     function playCustomAlarm() {
       if (!audioContext || !alarmBuffer) {
-        playTones(false); // keep the original E-event alarm if MP3 is missing
+        playTones(false);
         return;
       }
       stopAlertSound();
@@ -318,9 +313,6 @@
         if (audioContext.state !== 'running') throw Error('Audio was blocked by the browser');
         soundEnabled = true;
         notice('');
-        loadAlarmSound().then(buffer => {
-          if (soundEnabled && !buffer) notice('Using built-in E-event tones.');
-        });
       } catch (error) {
         soundEnabled = false;
         stopAlertSound();
