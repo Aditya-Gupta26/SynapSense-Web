@@ -306,13 +306,18 @@
       if (!AudioClass) { notice('Audio is not supported in this browser'); return; }
       try {
         if (!audioContext) audioContext = new AudioClass();
-        // BOTH actions must occur during the button tap, before awaiting a promise.
         const resumePromise = audioContext.resume();
         playTones(true); // audible confirmation chime
         await resumePromise;
         if (audioContext.state !== 'running') throw Error('Audio was blocked by the browser');
         soundEnabled = true;
-        notice('');
+        const loaded = await loadAlarmSound();
+        if (loaded) {
+            log('Custom alarm loaded successfully');
+            notice('');
+        } else {
+            notice('Could not load alarm.mp3. Using default alert sound.');
+        }
       } catch (error) {
         soundEnabled = false;
         stopAlertSound();
